@@ -1,5 +1,7 @@
 # clickup-agentic-native
 
+![ClickUp Agentic Native: Work with ClickUp from your terminal or coding agent.](.github/branding/banner.jpg)
+
 `clickup-agentic-native` builds `clickup-agent`: a local, dry-run-first
 ClickUp CLI and MCP server for agents working from a terminal, Codex, Cursor,
 or another MCP-capable client.
