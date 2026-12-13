@@ -12,8 +12,11 @@ metadata, dry-run payloads, and corrective errors as terminal users.
 from __future__ import annotations
 
 import json
-from typing import Any
+from collections.abc import Callable
+from functools import wraps
+from inspect import signature
 from pathlib import Path
+from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
@@ -46,6 +49,33 @@ def _configure_environment() -> dict[str, Any]:
 def _payload_without_none(**items: Any) -> dict[str, Any]:
     """Preserve explicit false/empty values while dropping omitted options."""
     return {key: value for key, value in items.items() if value is not None}
+
+
+def _direct_toolchain(
+    name: str,
+) -> Callable[[Callable[..., dict[str, Any]]], Callable[..., dict[str, Any]]]:
+    """Adapt a declared MCP signature whose payload keys are its parameter names.
+
+    FastMCP still sees the original parameters, annotations, defaults and docs.
+    Use a handwritten adapter when the CLI payload or response differs.
+    """
+    def decorate(declaration: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+        parameters = signature(declaration)
+
+        @wraps(declaration)
+        def invoke(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            try:
+                bound = parameters.bind(*args, **kwargs)
+            except TypeError:
+                # Preserve the declared function's native argument error for direct calls.
+                return declaration(*args, **kwargs)
+            bound.apply_defaults()
+            live = bound.arguments.pop("live")
+            return _run_mcp_toolchain(name, _payload_without_none(**bound.arguments), live=live)
+
+        return invoke
+
+    return decorate
 
 
 def _compact_operation(operation: Any) -> dict[str, Any]:
@@ -176,6 +206,7 @@ def create_server() -> FastMCP:
         return inspect_dev_pr(cwd=repo, timeout=timeout).to_dict()
 
     @server.tool()
+    @_direct_toolchain("search")
     def clickup_agent_search(
         query: str | None = None,
         list_id: str | None = None,
@@ -186,20 +217,10 @@ def create_server() -> FastMCP:
         live: bool = True,
     ) -> dict[str, Any]:
         """Search tasks across a workspace or within a list."""
-        return _run_mcp_toolchain(
-            "search",
-            _payload_without_none(
-                query=query,
-                list_id=list_id,
-                workspace_id=workspace_id,
-                team_id=team_id,
-                page=page,
-                include_closed=include_closed,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("list-hierarchy")
     def clickup_agent_list_hierarchy(
         workspace_id: str | None = None,
         team_id: str | None = None,
@@ -209,19 +230,10 @@ def create_server() -> FastMCP:
         live: bool = True,
     ) -> dict[str, Any]:
         """List workspace, space, folder, and list names and IDs."""
-        return _run_mcp_toolchain(
-            "list-hierarchy",
-            _payload_without_none(
-                workspace_id=workspace_id,
-                team_id=team_id,
-                space_id=space_id,
-                folder_id=folder_id,
-                archived=archived,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("get-task")
     def clickup_agent_get_task(
         task_id: str,
         summary: bool | None = None,
@@ -232,20 +244,10 @@ def create_server() -> FastMCP:
         live: bool = True,
     ) -> dict[str, Any]:
         """Fetch a task, optionally returning a compact summary or selected fields."""
-        return _run_mcp_toolchain(
-            "get-task",
-            _payload_without_none(
-                task_id=task_id,
-                summary=summary,
-                fields=fields,
-                custom_task_ids=custom_task_ids,
-                team_id=team_id,
-                include_markdown_description=include_markdown_description,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("task-statuses")
     def clickup_agent_task_statuses(
         task_id: str | None = None,
         list_id: str | None = None,
@@ -254,16 +256,7 @@ def create_server() -> FastMCP:
         live: bool = True,
     ) -> dict[str, Any]:
         """Discover valid statuses for a task or list."""
-        return _run_mcp_toolchain(
-            "task-statuses",
-            _payload_without_none(
-                task_id=task_id,
-                list_id=list_id,
-                custom_task_ids=custom_task_ids,
-                team_id=team_id,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
     def clickup_agent_create_task(
@@ -320,6 +313,7 @@ def create_server() -> FastMCP:
         )
 
     @server.tool()
+    @_direct_toolchain("set-status")
     def clickup_agent_set_status(
         task_id: str,
         status: str,
@@ -328,18 +322,10 @@ def create_server() -> FastMCP:
         live: bool = False,
     ) -> dict[str, Any]:
         """Update a task status. Defaults to dry-run unless live is true."""
-        return _run_mcp_toolchain(
-            "set-status",
-            _payload_without_none(
-                task_id=task_id,
-                status=status,
-                custom_task_ids=custom_task_ids,
-                team_id=team_id,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("set-description")
     def clickup_agent_set_description(
         task_id: str,
         description: str | None = None,
@@ -349,17 +335,7 @@ def create_server() -> FastMCP:
         live: bool = False,
     ) -> dict[str, Any]:
         """Update a task description. Defaults to dry-run unless live is true."""
-        return _run_mcp_toolchain(
-            "set-description",
-            _payload_without_none(
-                task_id=task_id,
-                description=description,
-                markdown_content=markdown_content,
-                custom_task_ids=custom_task_ids,
-                team_id=team_id,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
     def clickup_agent_update_task(
@@ -406,6 +382,7 @@ def create_server() -> FastMCP:
         )
 
     @server.tool()
+    @_direct_toolchain("assign")
     def clickup_agent_assign(
         task_id: str,
         assignees: list[int],
@@ -415,19 +392,10 @@ def create_server() -> FastMCP:
         live: bool = False,
     ) -> dict[str, Any]:
         """Add, remove, or replace task assignees. Defaults to dry-run unless live is true."""
-        return _run_mcp_toolchain(
-            "assign",
-            _payload_without_none(
-                task_id=task_id,
-                assignees=assignees,
-                mode=mode,
-                custom_task_ids=custom_task_ids,
-                team_id=team_id,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("assign-me")
     def clickup_agent_assign_me(
         task_id: str,
         mode: str = "add",
@@ -436,16 +404,7 @@ def create_server() -> FastMCP:
         live: bool = False,
     ) -> dict[str, Any]:
         """Assign the authorized user to a task. Defaults to dry-run unless live is true."""
-        return _run_mcp_toolchain(
-            "assign-me",
-            _payload_without_none(
-                task_id=task_id,
-                mode=mode,
-                custom_task_ids=custom_task_ids,
-                team_id=team_id,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
     def clickup_agent_set_due_date(
@@ -470,6 +429,7 @@ def create_server() -> FastMCP:
         )
 
     @server.tool()
+    @_direct_toolchain("comment")
     def clickup_agent_comment(
         task_id: str,
         text: str,
@@ -481,21 +441,10 @@ def create_server() -> FastMCP:
         live: bool = False,
     ) -> dict[str, Any]:
         """Add a task comment. Defaults to dry-run unless live is true."""
-        return _run_mcp_toolchain(
-            "comment",
-            _payload_without_none(
-                task_id=task_id,
-                text=text,
-                notify_all=notify_all,
-                assignee=assignee,
-                group_assignee=group_assignee,
-                custom_task_ids=custom_task_ids,
-                team_id=team_id,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("edit-comment")
     def clickup_agent_edit_comment(
         comment_id: str,
         text: str,
@@ -504,18 +453,10 @@ def create_server() -> FastMCP:
         live: bool = False,
     ) -> dict[str, Any]:
         """Edit an existing comment. Defaults to dry-run unless live is true."""
-        return _run_mcp_toolchain(
-            "edit-comment",
-            _payload_without_none(
-                comment_id=comment_id,
-                text=text,
-                assignee=assignee,
-                resolved=resolved,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("create-checklist")
     def clickup_agent_create_checklist(
         task_id: str,
         name: str,
@@ -526,20 +467,10 @@ def create_server() -> FastMCP:
         live: bool = False,
     ) -> dict[str, Any]:
         """Create a checklist and optional items on a task. Defaults to dry-run unless live is true."""
-        return _run_mcp_toolchain(
-            "create-checklist",
-            _payload_without_none(
-                task_id=task_id,
-                name=name,
-                items=items,
-                resolved=resolved,
-                custom_task_ids=custom_task_ids,
-                team_id=team_id,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("create-checklist-item")
     def clickup_agent_create_checklist_item(
         checklist_id: str,
         name: str,
@@ -547,17 +478,10 @@ def create_server() -> FastMCP:
         live: bool = False,
     ) -> dict[str, Any]:
         """Add an item to a checklist. Defaults to dry-run unless live is true."""
-        return _run_mcp_toolchain(
-            "create-checklist-item",
-            _payload_without_none(
-                checklist_id=checklist_id,
-                name=name,
-                assignee=assignee,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("check-item")
     def clickup_agent_check_item(
         checklist_id: str,
         item_id: str,
@@ -568,20 +492,10 @@ def create_server() -> FastMCP:
         live: bool = False,
     ) -> dict[str, Any]:
         """Edit a checklist item. Defaults to dry-run unless live is true."""
-        return _run_mcp_toolchain(
-            "check-item",
-            _payload_without_none(
-                checklist_id=checklist_id,
-                item_id=item_id,
-                resolved=resolved,
-                name=name,
-                assignee=assignee,
-                parent=parent,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("sync-checklist")
     def clickup_agent_sync_checklist(
         task_id: str,
         name: str,
@@ -592,20 +506,10 @@ def create_server() -> FastMCP:
         live: bool = False,
     ) -> dict[str, Any]:
         """Create or update checklist items by id or exact name. Defaults to dry-run unless live is true."""
-        return _run_mcp_toolchain(
-            "sync-checklist",
-            _payload_without_none(
-                task_id=task_id,
-                name=name,
-                items=items,
-                resolve_all=resolve_all,
-                custom_task_ids=custom_task_ids,
-                team_id=team_id,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("subtasks")
     def clickup_agent_subtasks(
         task_id: str,
         custom_task_ids: bool | None = None,
@@ -614,18 +518,10 @@ def create_server() -> FastMCP:
         live: bool = True,
     ) -> dict[str, Any]:
         """Fetch a task with subtasks expanded."""
-        return _run_mcp_toolchain(
-            "subtasks",
-            _payload_without_none(
-                task_id=task_id,
-                custom_task_ids=custom_task_ids,
-                team_id=team_id,
-                include_markdown_description=include_markdown_description,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("tags")
     def clickup_agent_tags(
         task_id: str,
         add: list[str] | None = None,
@@ -635,19 +531,10 @@ def create_server() -> FastMCP:
         live: bool = False,
     ) -> dict[str, Any]:
         """Add or remove task tags. Defaults to dry-run unless live is true."""
-        return _run_mcp_toolchain(
-            "tags",
-            _payload_without_none(
-                task_id=task_id,
-                add=add,
-                remove=remove,
-                custom_task_ids=custom_task_ids,
-                team_id=team_id,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("timer")
     def clickup_agent_timer(
         action: str = "current",
         workspace_id: str | None = None,
@@ -660,22 +547,10 @@ def create_server() -> FastMCP:
         live: bool = False,
     ) -> dict[str, Any]:
         """Inspect, start, or stop a timer. Defaults to dry-run unless live is true."""
-        return _run_mcp_toolchain(
-            "timer",
-            _payload_without_none(
-                action=action,
-                workspace_id=workspace_id,
-                team_id=team_id,
-                task_id=task_id,
-                description=description,
-                tags=tags,
-                billable=billable,
-                assignee=assignee,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("dev-sync")
     def clickup_agent_dev_sync(
         task_id: str,
         verify_github: bool | None = None,
@@ -708,42 +583,10 @@ def create_server() -> FastMCP:
         live: bool = False,
     ) -> dict[str, Any]:
         """Sync GitHub development state into a ClickUp task. Defaults to dry-run."""
-        return _run_mcp_toolchain(
-            "dev-sync",
-            _payload_without_none(
-                task_id=task_id,
-                verify_github=verify_github,
-                required_checks=required_checks,
-                repo=repo,
-                mode=mode,
-                branch=branch,
-                latest_commit=latest_commit,
-                pr_url=pr_url,
-                pr_title=pr_title,
-                pr_number=pr_number,
-                pr_branch=pr_branch,
-                pr_base=pr_base,
-                pr_state=pr_state,
-                name=name,
-                status=status,
-                priority=priority,
-                description=description,
-                markdown_content=markdown_content,
-                comment=comment,
-                pr_summary=pr_summary,
-                checklist=checklist,
-                add_items=add_items,
-                check_items=check_items,
-                backlink_mode=backlink_mode,
-                no_backlink=no_backlink,
-                pr_title_prefix=pr_title_prefix,
-                custom_task_ids=custom_task_ids,
-                team_id=team_id,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("work-log")
     def clickup_agent_work_log(
         task_id: str,
         checklist: str | None = None,
@@ -754,20 +597,10 @@ def create_server() -> FastMCP:
         live: bool = False,
     ) -> dict[str, Any]:
         """Upsert Action Items or Verification checklist state. Defaults to dry-run."""
-        return _run_mcp_toolchain(
-            "work-log",
-            _payload_without_none(
-                task_id=task_id,
-                checklist=checklist,
-                add_items=add_items,
-                checks=checks,
-                custom_task_ids=custom_task_ids,
-                team_id=team_id,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("decision-log")
     def clickup_agent_decision_log(
         task_id: str,
         decision: str,
@@ -781,23 +614,10 @@ def create_server() -> FastMCP:
         live: bool = False,
     ) -> dict[str, Any]:
         """Append a decision record comment. Defaults to dry-run."""
-        return _run_mcp_toolchain(
-            "decision-log",
-            _payload_without_none(
-                task_id=task_id,
-                decision=decision,
-                context=context,
-                alternatives=alternatives,
-                source=source,
-                pr_url=pr_url,
-                commit=commit,
-                custom_task_ids=custom_task_ids,
-                team_id=team_id,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("hotfix-doc")
     def clickup_agent_hotfix_doc(
         list_id: str,
         title: str,
@@ -814,26 +634,10 @@ def create_server() -> FastMCP:
         live: bool = False,
     ) -> dict[str, Any]:
         """Create a completed documentation task for a hotfix PR. Defaults to dry-run."""
-        return _run_mcp_toolchain(
-            "hotfix-doc",
-            _payload_without_none(
-                list_id=list_id,
-                title=title,
-                pr_url=pr_url,
-                problem=problem,
-                fix=fix,
-                branch=branch,
-                merge_commit=merge_commit,
-                changed_files=changed_files,
-                validation=validation,
-                domain_tag=domain_tag,
-                status=status,
-                priority=priority,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     @server.tool()
+    @_direct_toolchain("catch-up-docs")
     def clickup_agent_catch_up_docs(
         mode: str | None = None,
         task_id: str | None = None,
@@ -863,37 +667,7 @@ def create_server() -> FastMCP:
         live: bool = False,
     ) -> dict[str, Any]:
         """Plan operational catch-up from task/PR/dev context. Defaults to dry-run."""
-        return _run_mcp_toolchain(
-            "catch-up-docs",
-            _payload_without_none(
-                mode=mode,
-                task_id=task_id,
-                create_task=create_task,
-                list_id=list_id,
-                name=name,
-                title=title,
-                summary=summary,
-                markdown_content=markdown_content,
-                branch=branch,
-                pr_url=pr_url,
-                pr_title=pr_title,
-                pr_state=pr_state,
-                validation=validation,
-                action_items=action_items,
-                check_action_items=check_action_items,
-                verification=verification,
-                check_verification=check_verification,
-                decisions=decisions,
-                decision_context=decision_context,
-                set_pr_title=set_pr_title,
-                changed_files=changed_files,
-                self_assign=self_assign,
-                handoff=handoff,
-                custom_task_ids=custom_task_ids,
-                team_id=team_id,
-            ),
-            live=live,
-        )
+        raise NotImplementedError  # Signature declaration; the adapter runs the tool.
 
     return server
 

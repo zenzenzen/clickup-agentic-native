@@ -484,3 +484,25 @@ def test_mcp_toolchain_errors_are_structured() -> None:
 
     assert result["ok"] is False
     assert "'name' is a required property" in result["error"]
+
+
+def test_direct_mcp_adapter_keeps_schema_and_falsey_payload_values(monkeypatch) -> None:
+    calls = []
+
+    def stub(name, payload, *, live):
+        calls.append((name, payload, live))
+        return {"ok": True}
+
+    monkeypatch.setattr("clickup_agent.mcp_server._run_mcp_toolchain", stub)
+    server = create_server()
+    schemas = {schema.name: schema.inputSchema for schema in asyncio.run(server.list_tools())}
+    done = schemas["clickup_agent_set_status"]
+    assert done["required"] == ["task_id", "status"]
+    assert done["properties"]["live"]["default"] is False
+    assert schemas["clickup_agent_get_task"]["properties"]["live"]["default"] is True
+
+    tool = server._tool_manager._tools["clickup_agent_set_status"].fn
+    assert tool("abc", "open", custom_task_ids=False, team_id="") == {"ok": True}
+    assert calls == [("set-status", {
+        "task_id": "abc", "status": "open", "custom_task_ids": False, "team_id": "",
+    }, False)]
